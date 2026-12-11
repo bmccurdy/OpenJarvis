@@ -1,11 +1,8 @@
 import { DollarSign, TrendingDown, Cloud, HardDrive } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
+import { COST_COMPARISON_MODELS } from '../../lib/cloud-models';
 
-const CLOUD_PRICING = [
-  { name: 'GPT-5.6 Sol', input: 5.00, output: 30.00 },
-  { name: 'Claude Fable 5', input: 10.00, output: 50.00 },
-  { name: 'Gemini 3.1 Pro', input: 2.00, output: 12.00 },
-];
+const CLOUD_PRICING = COST_COMPARISON_MODELS;
 
 export function CostComparison() {
   const savings = useAppStore((s) => s.savings);

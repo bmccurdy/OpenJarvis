@@ -1,8 +1,17 @@
 /** Cloud provider definitions shared by the model picker and Settings. */
+export interface CloudModel {
+  id: string;
+  desc: string;
+  /** Display name for cost comparisons. */
+  label?: string;
+  /** Standard API price in USD per 1M tokens, for cost comparisons. */
+  pricing?: { input: number; output: number };
+}
+
 export interface CloudProvider {
   name: string;
   envKey: string;
-  models: Array<{ id: string; desc: string }>;
+  models: CloudModel[];
 }
 
 export const CLOUD_PROVIDERS: CloudProvider[] = [
@@ -19,9 +28,24 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
     name: 'Anthropic',
     envKey: 'ANTHROPIC_API_KEY',
     models: [
-      { id: 'claude-opus-5-5', desc: 'Claude Opus 5.5 — most capable' },
-      { id: 'claude-sonnet-5-5', desc: 'Claude Sonnet 5.5 — fast and capable' },
-      { id: 'claude-haiku-4-5', desc: 'Claude Haiku 4.5 — fastest' },
+      {
+        id: 'claude-opus-5-5',
+        desc: 'Claude Opus 5.5 — most capable',
+        label: 'Claude Opus 5.5',
+        pricing: { input: 4.0, output: 20.0 },
+      },
+      {
+        id: 'claude-sonnet-5-5',
+        desc: 'Claude Sonnet 5.5 — fast and capable',
+        label: 'Claude Sonnet 5.5',
+        pricing: { input: 2.0, output: 10.0 },
+      },
+      {
+        id: 'claude-haiku-4-5',
+        desc: 'Claude Haiku 4.5 — fastest',
+        label: 'Claude Haiku 4.5',
+        pricing: { input: 1.0, output: 5.0 },
+      },
     ],
   },
   {
@@ -52,6 +76,21 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
 ];
+
+/**
+ * Claude models from the picker that have a price, for the cost comparisons
+ * (chat System panel, Dashboard, Agents page). Prices are USD per 1M tokens.
+ */
+export const COST_COMPARISON_MODELS: Array<{
+  id: string;
+  name: string;
+  input: number;
+  output: number;
+}> = (
+  CLOUD_PROVIDERS.find((p) => p.envKey === 'ANTHROPIC_API_KEY')?.models ?? []
+).flatMap((m) =>
+  m.pricing ? [{ id: m.id, name: m.label ?? m.id, ...m.pricing }] : [],
+);
 
 const CLOUD_MODEL_IDS = new Set(
   CLOUD_PROVIDERS.flatMap((provider) => provider.models.map((model) => model.id)),

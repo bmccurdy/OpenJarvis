@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase, authHeaders } from '../../lib/api';
+import { COST_COMPARISON_MODELS } from '../../lib/cloud-models';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -28,14 +29,11 @@ interface TelemetryStats {
   total_tokens?: number;
 }
 
-const CLOUD_PRICING = [
-  { name: 'GPT-5.6 Sol', input: 5.00, output: 30.00, primary: true },
-  { name: 'Claude Fable 5', input: 10.00, output: 50.00, primary: false },
-  { name: 'Gemini 3.1 Pro', input: 2.00, output: 12.00, primary: false },
-];
+const CLOUD_PRICING = COST_COMPARISON_MODELS;
 
 export function SystemPanel() {
   const savings = useAppStore((s) => s.savings);
+  const selectedModel = useAppStore((s) => s.selectedModel);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const optInEnabled = useAppStore((s) => s.optInEnabled);
   const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
@@ -170,13 +168,14 @@ export function SystemPanel() {
             {CLOUD_PRICING.map((provider) => {
               const cost = (promptK * provider.input) / 1000 + (completionK * provider.output) / 1000;
               const saved = cost - (savings?.local_cost ?? 0);
+              const isActive = provider.id === selectedModel;
               return (
                 <div
                   key={provider.name}
                   className="flex items-center gap-2 rounded-lg px-3 py-2"
                   style={{
-                    background: provider.primary ? 'var(--color-bg-secondary)' : 'var(--color-bg-secondary)',
-                    border: provider.primary ? '1px solid var(--color-border-accent, var(--color-accent))' : '1px solid transparent',
+                    background: isActive ? 'var(--color-bg-secondary)' : 'var(--color-bg-secondary)',
+                    border: isActive ? '1px solid var(--color-border-accent, var(--color-accent))' : '1px solid transparent',
                   }}
                 >
                   <Cloud size={14} style={{ color: 'var(--color-text-tertiary)' }} />
@@ -184,8 +183,8 @@ export function SystemPanel() {
                     <div
                       className="text-xs truncate"
                       style={{
-                        color: provider.primary ? 'var(--color-text)' : 'var(--color-text-secondary)',
-                        fontWeight: provider.primary ? 500 : 400,
+                        color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+                        fontWeight: isActive ? 500 : 400,
                       }}
                     >
                       {provider.name}
