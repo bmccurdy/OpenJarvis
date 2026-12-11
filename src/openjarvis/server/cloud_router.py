@@ -77,6 +77,20 @@ CLOUD_KEY_NAMES = (
 )
 
 
+def load_cloud_keys_into_env() -> list[str]:
+    """Copy keys from ``cloud-keys.env`` into ``os.environ`` where unset.
+
+    Engines such as ``CloudEngine`` read provider keys from the environment
+    only. Returns the names that were set (never their values).
+    """
+    loaded: list[str] = []
+    for name, value in _load_keys().items():
+        if name in CLOUD_KEY_NAMES and value.strip() and not os.environ.get(name):
+            os.environ[name] = value
+            loaded.append(name)
+    return loaded
+
+
 def cloud_key_status() -> dict[str, bool]:
     """Report which cloud provider keys are set, without exposing their values."""
     keys = _load_keys()
@@ -172,6 +186,23 @@ def _to_google_contents(messages: Sequence[Message]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Streaming generators
 # ---------------------------------------------------------------------------
+#
+# Each generator takes an optional ``usage`` dict. When given, it is filled
+# with ``prompt_tokens`` / ``completion_tokens`` from the provider's stream so
+# callers can record telemetry for requests that bypass the engines.
+
+
+def _set_usage(
+    usage: dict[str, int] | None,
+    prompt: Any = None,
+    completion: Any = None,
+) -> None:
+    if usage is None:
+        return
+    if isinstance(prompt, int):
+        usage["prompt_tokens"] = prompt
+    if isinstance(completion, int):
+        usage["completion_tokens"] = completion
 
 
 async def _stream_openai(
@@ -181,6 +212,7 @@ async def _stream_openai(
     max_tokens: int,
     base_url: str = "https://api.openai.com/v1",
     api_key_name: str = "OPENAI_API_KEY",
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
     keys = _load_keys()
     api_key = keys.get(api_key_name, "")
@@ -194,6 +226,9 @@ async def _stream_openai(
         "max_tokens": max_tokens,
         "stream": True,
     }
+    if usage is not None:
+        # The final chunk then carries token counts (and no choices).
+        payload["stream_options"] = {"include_usage": True}
 
     async with httpx.AsyncClient(timeout=180) as client:
         async with client.stream(
@@ -214,6 +249,12 @@ async def _stream_openai(
                     break
                 try:
                     chunk = json.loads(data)
+                    chunk_usage = chunk.get("usage") or {}
+                    _set_usage(
+                        usage,
+                        chunk_usage.get("prompt_tokens"),
+                        chunk_usage.get("completion_tokens"),
+                    )
                     delta = chunk["choices"][0]["delta"].get("content") or ""
                     if delta:
                         yield delta
@@ -244,6 +285,7 @@ async def _stream_anthropic(
     messages: Sequence[Message],
     temperature: float,
     max_tokens: int,
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
     keys = _load_keys()
     api_key = keys.get("ANTHROPIC_API_KEY", "")
@@ -280,7 +322,20 @@ async def _stream_anthropic(
                 data = line[6:].strip()
                 try:
                     event = json.loads(data)
-                    if event.get("type") == "content_block_delta":
+                    etype = event.get("type")
+                    if etype == "message_start":
+                        msg_usage = event.get("message", {}).get("usage", {})
+                        _set_usage(
+                            usage,
+                            msg_usage.get("input_tokens"),
+                            msg_usage.get("output_tokens"),
+                        )
+                    elif etype == "message_delta":
+                        _set_usage(
+                            usage,
+                            completion=event.get("usage", {}).get("output_tokens"),
+                        )
+                    if etype == "content_block_delta":
                         text = event.get("delta", {}).get("text", "")
                         if text:
                             yield text
@@ -293,6 +348,7 @@ async def _stream_google(
     messages: Sequence[Message],
     temperature: float,
     max_tokens: int,
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
     keys = _load_keys()
     api_key = keys.get("GEMINI_API_KEY") or keys.get("GOOGLE_API_KEY", "")
@@ -322,6 +378,12 @@ async def _stream_google(
                 data = line[6:].strip()
                 try:
                     chunk = json.loads(data)
+                    meta = chunk.get("usageMetadata") or {}
+                    _set_usage(
+                        usage,
+                        meta.get("promptTokenCount"),
+                        meta.get("candidatesTokenCount"),
+                    )
                     parts = (
                         chunk.get("candidates", [{}])[0]
                         .get("content", {})
@@ -404,20 +466,31 @@ async def stream_cloud(
     messages: Sequence[Message],
     temperature: float = 0.7,
     max_tokens: int = 1024,
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
-    """Stream tokens from a cloud provider for the given model."""
+    """Stream tokens from a cloud provider for the given model.
+
+    Pass a dict as *usage* to receive the provider-reported
+    ``prompt_tokens`` / ``completion_tokens`` once the stream ends.
+    """
     provider = get_provider(model)
 
     if provider == "openai":
-        async for token in _stream_openai(model, messages, temperature, max_tokens):
+        async for token in _stream_openai(
+            model, messages, temperature, max_tokens, usage=usage
+        ):
             yield token
 
     elif provider == "anthropic":
-        async for token in _stream_anthropic(model, messages, temperature, max_tokens):
+        async for token in _stream_anthropic(
+            model, messages, temperature, max_tokens, usage=usage
+        ):
             yield token
 
     elif provider == "google":
-        async for token in _stream_google(model, messages, temperature, max_tokens):
+        async for token in _stream_google(
+            model, messages, temperature, max_tokens, usage=usage
+        ):
             yield token
 
     elif provider == "openrouter":
@@ -434,6 +507,7 @@ async def stream_cloud(
             max_tokens,
             base_url="https://openrouter.ai/api/v1",
             api_key_name="OPENROUTER_API_KEY",
+            usage=usage,
         ):
             yield token
 
@@ -451,6 +525,7 @@ async def stream_cloud(
             max_tokens,
             base_url="https://api.atlascloud.ai/v1",
             api_key_name="ATLASCLOUD_API_KEY",
+            usage=usage,
         ):
             yield token
 
@@ -466,6 +541,7 @@ async def stream_cloud(
             max_tokens,
             base_url="https://api.minimax.io/v1",
             api_key_name="MINIMAX_API_KEY",
+            usage=usage,
         ):
             yield token
 

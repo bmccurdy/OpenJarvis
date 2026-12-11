@@ -538,6 +538,12 @@ export const useAppStore = create<AppState>((set, get) => {
           local_cost: cur?.local_cost ?? 0,
           per_provider: cur?.per_provider ?? [],
           token_counting_version: cur?.token_counting_version,
+          session_calls: (cur?.session_calls ?? cur?.total_calls ?? 0) + 1,
+          session_prompt_tokens:
+            (cur?.session_prompt_tokens ?? cur?.total_prompt_tokens ?? 0) + prompt,
+          session_completion_tokens:
+            (cur?.session_completion_tokens ?? cur?.total_completion_tokens ?? 0) +
+            completion,
         },
       });
     },

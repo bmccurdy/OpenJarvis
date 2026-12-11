@@ -535,6 +535,57 @@ def _local_engine_advertises(
         return "/" in model
 
 
+def _record_cloud_stream_telemetry(
+    bus,
+    model: str,
+    usage: dict[str, int],
+    content: str,
+    *,
+    started_at: float,
+    ended_at: float,
+) -> None:
+    """Publish a telemetry record for a chat streamed straight to a cloud API.
+
+    Those streams bypass ``InstrumentedEngine``, so without this they never
+    reach ``telemetry.db`` and the session request/token counters miss them.
+    They are tagged ``engine="cloud"``; ``/v1/savings`` already leaves cloud
+    models out of its savings totals. Best-effort: never raises.
+    """
+    if bus is None:
+        return
+    try:
+        from openjarvis.core.events import EventType
+        from openjarvis.core.types import TOKEN_COUNTING_VERSION, TelemetryRecord
+
+        prompt_tokens = int(usage.get("prompt_tokens", 0))
+        # Rough fallback (~4 characters per token) for a provider that did
+        # not report usage, so the request still counts.
+        completion_tokens = int(
+            usage.get("completion_tokens", 0) or max(1, len(content) // 4)
+        )
+        latency = max(ended_at - started_at, 0.0)
+        record = TelemetryRecord(
+            timestamp=ended_at,
+            model_id=model,
+            prompt_tokens=prompt_tokens,
+            prompt_tokens_evaluated=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            latency_seconds=latency,
+            throughput_tok_per_sec=(
+                completion_tokens / latency if latency > 0 else 0.0
+            ),
+            is_streaming=True,
+            engine="cloud",
+            token_counting_version=TOKEN_COUNTING_VERSION,
+        )
+        bus.publish(EventType.TELEMETRY_RECORD, {"record": record})
+    except Exception:
+        logging.getLogger("openjarvis.server").debug(
+            "Cloud stream telemetry failed", exc_info=True
+        )
+
+
 def _uses_direct_cloud_router(engine: Any, model: str) -> bool:
     """Whether *model* should bypass the configured engine for direct cloud."""
     from openjarvis.server.cloud_router import get_provider, is_cloud_model
@@ -1060,6 +1111,7 @@ async def _handle_stream(
     async def generate():
         started_at = time.time()
         full_content = ""
+        cloud_usage: dict[str, int] = {}
         # Start with the configured route, then correct it below if the
         # MultiEngine safety path deliberately bypasses that route.
         actual_telemetry_engine = telemetry_engine
@@ -1084,7 +1136,11 @@ async def _handle_stream(
             # is_cloud attribute.
             if use_cloud:
                 token_iter = stream_cloud(
-                    model, messages, req.temperature, req.max_tokens
+                    model,
+                    messages,
+                    req.temperature,
+                    req.max_tokens,
+                    usage=cloud_usage,
                 )
             else:
                 # Use engine.stream() by default (preserves mock-engine
@@ -1165,6 +1221,16 @@ async def _handle_stream(
                 result=full_content,
                 model=model,
                 engine=actual_telemetry_engine,
+                started_at=started_at,
+                ended_at=time.time(),
+            )
+
+        if use_cloud and full_content:
+            _record_cloud_stream_telemetry(
+                bus,
+                model,
+                cloud_usage,
+                full_content,
                 started_at=started_at,
                 ended_at=time.time(),
             )
@@ -1403,6 +1469,14 @@ async def reload_cloud_engine(request: Request):
     except Exception as exc:
         return {"status": "error", "message": str(exc)}
 
+    # Record cloud requests in telemetry like the startup path does
+    # (cli/serve.py). No energy monitor: the work runs remotely.
+    bus = getattr(request.app.state, "bus", None)
+    if bus is not None:
+        from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+
+        cloud = InstrumentedEngine(cloud, bus)
+
     # Locate the innermost engine, working through InstrumentedEngine layers.
     outer = request.app.state.engine
     inner = getattr(outer, "_inner", outer)
@@ -1440,8 +1514,11 @@ async def savings(request: Request):
 
     db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
     if not db_path.exists():
-        empty = compute_savings(0, 0, 0)
-        return savings_to_dict(empty)
+        empty = savings_to_dict(compute_savings(0, 0, 0))
+        empty.update(
+            session_calls=0, session_prompt_tokens=0, session_completion_tokens=0
+        )
+        return empty
 
     session_start = getattr(request.app.state, "session_start", None)
 
@@ -1477,7 +1554,17 @@ async def savings(request: Request):
                 m.prompt_tokens_evaluated for m in local_models
             ),
         )
-        return savings_to_dict(result)
+        payload = savings_to_dict(result)
+        # Session activity across every model, cloud included, for the
+        # request/token counters. The savings figures above stay local-only.
+        payload["session_calls"] = sum(m.call_count for m in summary.per_model)
+        payload["session_prompt_tokens"] = sum(
+            m.prompt_tokens for m in summary.per_model
+        )
+        payload["session_completion_tokens"] = sum(
+            m.completion_tokens for m in summary.per_model
+        )
+        return payload
     finally:
         agg.close()
 

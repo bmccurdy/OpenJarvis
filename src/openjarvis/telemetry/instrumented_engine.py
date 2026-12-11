@@ -654,6 +654,11 @@ class InstrumentedEngine(InferenceEngine):
     def health(self) -> bool:
         return self._inner.health()
 
+    def can_serve(self, model: str) -> bool:
+        # Forward so a wrapped cloud engine still reports which providers it
+        # has clients for, instead of the base class's "accept anything".
+        return self._inner.can_serve(model)
+
     def close(self) -> None:
         self._inner.close()
 

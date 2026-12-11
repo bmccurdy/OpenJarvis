@@ -151,6 +151,30 @@ def test_anthropic_temperature_only_sent_where_accepted(model, accepts):
     assert cloud_router._anthropic_accepts_temperature(model) is accepts
 
 
+def test_load_cloud_keys_into_env_fills_only_unset_keys(tmp_path, monkeypatch):
+    env_file = tmp_path / "cloud-keys.env"
+    env_file.write_text(
+        'ANTHROPIC_API_KEY="file-anthropic"\n'
+        "OPENAI_API_KEY=file-openai\n"
+        'GEMINI_API_KEY=""\n'
+        "UNRELATED_SETTING=value\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", env_file)
+    for name in cloud_router.CLOUD_KEY_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("UNRELATED_SETTING", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "env-openai")
+
+    loaded = cloud_router.load_cloud_keys_into_env()
+
+    assert loaded == ["ANTHROPIC_API_KEY"]
+    assert os.environ["ANTHROPIC_API_KEY"] == "file-anthropic"
+    assert os.environ["OPENAI_API_KEY"] == "env-openai"  # environment wins
+    assert "GEMINI_API_KEY" not in os.environ  # empty value is not a key
+    assert "UNRELATED_SETTING" not in os.environ  # only provider keys
+
+
 def test_cloud_key_status_reports_booleans_only(tmp_path, monkeypatch):
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_text(
@@ -234,3 +258,156 @@ async def test_local_ollama_accepts_scheme_less_ollama_host(
             return_value=httpx.Response(200, json={"models": [{"name": "qwen3.5:9b"}]})
         )
         assert await cloud_router.list_local_models() == ["qwen3.5:9b"]
+
+
+def _sse(*events: dict) -> str:
+    import json
+
+    return "".join(f"data: {json.dumps(e)}\n\n" for e in events)
+
+
+@pytest.mark.asyncio
+async def test_stream_cloud_reports_anthropic_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    import respx
+
+    env_file = tmp_path / "cloud-keys.env"
+    env_file.write_text("ANTHROPIC_API_KEY=sk-ant-test\n", encoding="utf-8")
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", env_file)
+    body = _sse(
+        {"type": "message_start", "message": {"usage": {"input_tokens": 42}}},
+        {"type": "content_block_delta", "delta": {"text": "Hi"}},
+        {"type": "message_delta", "usage": {"output_tokens": 7}},
+    )
+    usage: dict[str, int] = {}
+    with respx.mock:
+        respx.post("https://api.anthropic.com/v1/messages").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        tokens = [
+            t
+            async for t in cloud_router.stream_cloud(
+                "claude-sonnet-5-5", [Message(role="user", content="x")], usage=usage
+            )
+        ]
+    assert tokens == ["Hi"]
+    assert usage == {"prompt_tokens": 42, "completion_tokens": 7}
+
+
+@pytest.mark.asyncio
+async def test_stream_cloud_requests_and_reports_openai_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import httpx
+    import respx
+
+    env_file = tmp_path / "cloud-keys.env"
+    env_file.write_text("OPENAI_API_KEY=sk-test\n", encoding="utf-8")
+    monkeypatch.setattr(cloud_router, "_CLOUD_ENV_FILE", env_file)
+    body = (
+        _sse(
+            {"choices": [{"delta": {"content": "Hi"}}]},
+            # The include_usage chunk has no choices.
+            {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 2}},
+        )
+        + "data: [DONE]\n\n"
+    )
+    usage: dict[str, int] = {}
+    with respx.mock:
+        route = respx.post("https://api.openai.com/v1/chat/completions").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        tokens = [
+            t
+            async for t in cloud_router.stream_cloud(
+                "gpt-4o", [Message(role="user", content="x")], usage=usage
+            )
+        ]
+    sent = json.loads(route.calls[0].request.content)
+    assert sent["stream_options"] == {"include_usage": True}
+    assert tokens == ["Hi"]
+    assert usage == {"prompt_tokens": 5, "completion_tokens": 2}
+
+
+def test_record_cloud_stream_telemetry_publishes_cloud_record() -> None:
+    from openjarvis.core.events import EventType
+    from openjarvis.core.types import TOKEN_COUNTING_VERSION
+    from openjarvis.server.routes import _record_cloud_stream_telemetry
+
+    bus = MagicMock()
+    _record_cloud_stream_telemetry(
+        bus,
+        "claude-sonnet-5-5",
+        {"prompt_tokens": 10, "completion_tokens": 4},
+        "Hello",
+        started_at=100.0,
+        ended_at=102.0,
+    )
+    event_type, payload = bus.publish.call_args.args
+    assert event_type == EventType.TELEMETRY_RECORD
+    rec = payload["record"]
+    assert (rec.model_id, rec.engine) == ("claude-sonnet-5-5", "cloud")
+    assert (rec.prompt_tokens, rec.completion_tokens, rec.total_tokens) == (10, 4, 14)
+    assert rec.latency_seconds == 2.0
+    assert rec.token_counting_version == TOKEN_COUNTING_VERSION
+
+    # A provider that reported no usage still counts, with an estimate.
+    bus.reset_mock()
+    _record_cloud_stream_telemetry(
+        bus, "gpt-4o", {}, "x" * 40, started_at=0.0, ended_at=1.0
+    )
+    assert bus.publish.call_args.args[1]["record"].completion_tokens == 10
+
+
+def test_instrumented_engine_forwards_can_serve() -> None:
+    from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+
+    inner = MagicMock()
+    inner.can_serve.return_value = False
+    assert InstrumentedEngine(inner, MagicMock()).can_serve("gpt-4o") is False
+    inner.can_serve.assert_called_once_with("gpt-4o")
+
+
+@pytest.mark.asyncio
+async def test_savings_counts_cloud_in_session_totals_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import openjarvis.core.config as core_config
+    from openjarvis.core.types import TOKEN_COUNTING_VERSION, TelemetryRecord
+    from openjarvis.server import routes
+    from openjarvis.telemetry.store import TelemetryStore
+
+    store = TelemetryStore(tmp_path / "telemetry.db")
+    for model, engine, prompt, completion in (
+        ("llama3:latest", "ollama", 100, 20),
+        ("claude-sonnet-5-5", "cloud", 50, 30),
+    ):
+        store.record(
+            TelemetryRecord(
+                timestamp=1000.0,
+                model_id=model,
+                engine=engine,
+                prompt_tokens=prompt,
+                prompt_tokens_evaluated=prompt,
+                completion_tokens=completion,
+                total_tokens=prompt + completion,
+                token_counting_version=TOKEN_COUNTING_VERSION,
+            )
+        )
+    store.close()
+    monkeypatch.setattr(core_config, "DEFAULT_CONFIG_DIR", tmp_path)
+
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    result = await routes.savings(request)
+
+    # Savings stay local-only...
+    assert result["total_calls"] == 1
+    assert result["total_completion_tokens"] == 20
+    # ...while the session counters include the cloud chat.
+    assert result["session_calls"] == 2
+    assert result["session_prompt_tokens"] == 150
+    assert result["session_completion_tokens"] == 50

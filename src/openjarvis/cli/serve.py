@@ -285,6 +285,14 @@ def serve(
     # MultiEngine after local discovery so healthy local fallbacks such as
     # Ollama stay visible even when the configured preferred engine is MLX.
     cloud_engine = None
+    # Keys saved in ~/.openjarvis/cloud-keys.env (the browser UI's only
+    # option; the desktop app calls /v1/cloud/reload instead) must reach the
+    # environment before this check, or agents never get a cloud engine and
+    # cloud models fail with "not found in any engine". Existing environment
+    # variables win, matching cloud_router._load_keys().
+    from openjarvis.server.cloud_router import load_cloud_keys_into_env
+
+    load_cloud_keys_into_env()
     _has_cloud = (
         os.environ.get("OPENAI_API_KEY")
         or os.environ.get("ANTHROPIC_API_KEY")
@@ -339,6 +347,15 @@ def serve(
         if discovered_name != engine_name:
             multi_entries.append((discovered_name, discovered_engine))
     if cloud_engine is not None:
+        # Instrument the cloud engine too, so agent chats on cloud models are
+        # recorded (engine="cloud"). No energy monitor: the work runs
+        # remotely. /v1/savings leaves cloud models out of its savings totals.
+        try:
+            from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+
+            cloud_engine = InstrumentedEngine(cloud_engine, bus)
+        except Exception as exc:
+            logger.debug("Cloud engine instrumentation failed: %s", exc)
         multi_entries.append(("cloud", cloud_engine))
 
     if len(multi_entries) > 1:

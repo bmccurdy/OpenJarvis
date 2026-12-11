@@ -183,6 +183,11 @@ export interface SavingsData {
   local_cost: number;
   per_provider: ProviderSavings[];
   token_counting_version?: number;
+  /** Session activity across every model, cloud included. The total_* and
+   *  per_provider fields above count local models only (for savings). */
+  session_calls?: number;
+  session_prompt_tokens?: number;
+  session_completion_tokens?: number;
 }
 
 export interface ServerInfo {
