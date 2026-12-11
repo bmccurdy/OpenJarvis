@@ -86,9 +86,9 @@ DASHBOARD_HTML = """\
   .provider-card::before {
     content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
   }
-  .provider-card.openai::before { background: var(--green); }
-  .provider-card.anthropic::before { background: var(--orange); }
-  .provider-card.google::before { background: var(--accent); }
+  .provider-card.opus::before { background: var(--green); }
+  .provider-card.sonnet::before { background: var(--orange); }
+  .provider-card.haiku::before { background: var(--accent); }
 
   .provider-card .pname {
     font-size: 14px; font-weight: 600; margin-bottom: 4px;
@@ -180,50 +180,50 @@ DASHBOARD_HTML = """\
   </div>
 
   <!-- Provider savings -->
-  <div class="providers-heading">Dollars Saved vs Cloud Providers</div>
+  <div class="providers-heading">Dollars Saved vs Claude</div>
   <div class="providers">
-    <div class="provider-card openai">
-      <div class="pname">OpenAI</div>
-      <div class="pmodel">GPT-5.6 Sol &mdash; $5.00 / $30.00 per 1M tokens</div>
-      <div class="savings-amount" id="save-openai">$0.00</div>
-      <div class="breakdown">
-        <div class="item">
-          <div class="blabel">Input saved</div>
-          <div class="bvalue" id="save-openai-in">$0.00</div>
-        </div>
-        <div class="item">
-          <div class="blabel">Output saved</div>
-          <div class="bvalue" id="save-openai-out">$0.00</div>
-        </div>
-      </div>
-    </div>
-    <div class="provider-card anthropic">
+    <div class="provider-card opus">
       <div class="pname">Anthropic</div>
-      <div class="pmodel">Claude Fable 5 &mdash; $10.00 / $50.00 per 1M tokens</div>
-      <div class="savings-amount" id="save-anthropic">$0.00</div>
+      <div class="pmodel">Claude Opus 5.5 &mdash; $4.00 / $20.00 per 1M tokens</div>
+      <div class="savings-amount" id="save-opus">$0.00</div>
       <div class="breakdown">
         <div class="item">
           <div class="blabel">Input saved</div>
-          <div class="bvalue" id="save-anthropic-in">$0.00</div>
+          <div class="bvalue" id="save-opus-in">$0.00</div>
         </div>
         <div class="item">
           <div class="blabel">Output saved</div>
-          <div class="bvalue" id="save-anthropic-out">$0.00</div>
+          <div class="bvalue" id="save-opus-out">$0.00</div>
         </div>
       </div>
     </div>
-    <div class="provider-card google">
-      <div class="pname">Google</div>
-      <div class="pmodel">Gemini 3.1 Pro &mdash; $2.00 / $12.00 per 1M tokens</div>
-      <div class="savings-amount" id="save-google">$0.00</div>
+    <div class="provider-card sonnet">
+      <div class="pname">Anthropic</div>
+      <div class="pmodel">Claude Sonnet 5.5 &mdash; $2.00 / $10.00 per 1M tokens</div>
+      <div class="savings-amount" id="save-sonnet">$0.00</div>
       <div class="breakdown">
         <div class="item">
           <div class="blabel">Input saved</div>
-          <div class="bvalue" id="save-google-in">$0.00</div>
+          <div class="bvalue" id="save-sonnet-in">$0.00</div>
         </div>
         <div class="item">
           <div class="blabel">Output saved</div>
-          <div class="bvalue" id="save-google-out">$0.00</div>
+          <div class="bvalue" id="save-sonnet-out">$0.00</div>
+        </div>
+      </div>
+    </div>
+    <div class="provider-card haiku">
+      <div class="pname">Anthropic</div>
+      <div class="pmodel">Claude Haiku 4.5 &mdash; $1.00 / $5.00 per 1M tokens</div>
+      <div class="savings-amount" id="save-haiku">$0.00</div>
+      <div class="breakdown">
+        <div class="item">
+          <div class="blabel">Input saved</div>
+          <div class="bvalue" id="save-haiku-in">$0.00</div>
+        </div>
+        <div class="item">
+          <div class="blabel">Output saved</div>
+          <div class="bvalue" id="save-haiku-out">$0.00</div>
         </div>
       </div>
     </div>
@@ -232,22 +232,22 @@ DASHBOARD_HTML = """\
   <!-- Monthly Projection -->
   <div class="providers-heading">Monthly Projection</div>
   <div class="providers">
-    <div class="provider-card openai">
-      <div class="pname">vs OpenAI</div>
+    <div class="provider-card opus">
+      <div class="pname">vs Claude Opus 5.5</div>
       <div class="pmodel">projected monthly savings</div>
-      <div class="savings-amount green" id="proj-openai">$0.00</div>
+      <div class="savings-amount green" id="proj-opus">$0.00</div>
       <div class="sub">per month at current rate</div>
     </div>
-    <div class="provider-card anthropic">
-      <div class="pname">vs Anthropic</div>
+    <div class="provider-card sonnet">
+      <div class="pname">vs Claude Sonnet 5.5</div>
       <div class="pmodel">projected monthly savings</div>
-      <div class="savings-amount green" id="proj-anthropic">$0.00</div>
+      <div class="savings-amount green" id="proj-sonnet">$0.00</div>
       <div class="sub">per month at current rate</div>
     </div>
-    <div class="provider-card google">
-      <div class="pname">vs Google</div>
+    <div class="provider-card haiku">
+      <div class="pname">vs Claude Haiku 4.5</div>
       <div class="pmodel">projected monthly savings</div>
-      <div class="savings-amount green" id="proj-google">$0.00</div>
+      <div class="savings-amount green" id="proj-haiku">$0.00</div>
       <div class="sub">per month at current rate</div>
     </div>
   </div>
@@ -349,46 +349,36 @@ async function refresh() {
     document.getElementById('total-tokens')
       .textContent = fmtNum(d.total_tokens);
 
+    // Dollar comparisons use the Claude models in the web app's Cloud Models
+    // picker (standard API prices, USD per 1M tokens), computed from the
+    // session's token totals. Keep in sync with frontend/src/lib/cloud-models.ts.
+    const CLAUDE_MODELS = [
+      {key: 'opus', input: 4.00, output: 20.00},
+      {key: 'sonnet', input: 2.00, output: 10.00},
+      {key: 'haiku', input: 1.00, output: 5.00},
+    ];
+    const hours = d.session_duration_hours || 0;
+    CLAUDE_MODELS.forEach(m => {
+      const inCost = (d.total_prompt_tokens || 0) / 1e6 * m.input;
+      const outCost = (d.total_completion_tokens || 0) / 1e6 * m.output;
+      const total = inCost + outCost;
+      document.getElementById('save-' + m.key).textContent = fmtDollar(total);
+      document.getElementById('save-' + m.key + '-in')
+        .textContent = fmtDollar(inCost);
+      document.getElementById('save-' + m.key + '-out')
+        .textContent = fmtDollar(outCost);
+      // Same extrapolation as the server: current spend over 720 hours/month.
+      document.getElementById('proj-' + m.key)
+        .textContent = fmtDollar(hours > 0 ? (total / hours) * 720 : 0);
+    });
+
+    // Energy and FLOPs estimates come from the server, which models them
+    // against GPT-5.6 Sol.
     const providerMap = {};
     (d.per_provider || []).forEach(p => {
       providerMap[p.provider] = p;
     });
-
-    // OpenAI / GPT-5.6 Sol
     const oa = providerMap['gpt-5.6-sol'] || {};
-    document.getElementById('save-openai')
-      .textContent = fmtDollar(oa.total_cost || 0);
-    document.getElementById('save-openai-in')
-      .textContent = fmtDollar(oa.input_cost || 0);
-    document.getElementById('save-openai-out')
-      .textContent = fmtDollar(oa.output_cost || 0);
-
-    // Anthropic / Claude Fable 5
-    const an = providerMap['claude-fable-5'] || {};
-    document.getElementById('save-anthropic')
-      .textContent = fmtDollar(an.total_cost || 0);
-    document.getElementById('save-anthropic-in')
-      .textContent = fmtDollar(an.input_cost || 0);
-    document.getElementById('save-anthropic-out')
-      .textContent = fmtDollar(an.output_cost || 0);
-
-    // Google / Gemini 3.1 Pro
-    const go = providerMap['gemini-3.1-pro'] || {};
-    document.getElementById('save-google')
-      .textContent = fmtDollar(go.total_cost || 0);
-    document.getElementById('save-google-in')
-      .textContent = fmtDollar(go.input_cost || 0);
-    document.getElementById('save-google-out')
-      .textContent = fmtDollar(go.output_cost || 0);
-
-    // Monthly projections
-    const proj = d.monthly_projection || {};
-    document.getElementById('proj-openai')
-      .textContent = fmtDollar(proj['gpt-5.6-sol'] || 0);
-    document.getElementById('proj-anthropic')
-      .textContent = fmtDollar(proj['claude-fable-5'] || 0);
-    document.getElementById('proj-google')
-      .textContent = fmtDollar(proj['gemini-3.1-pro'] || 0);
 
     // Energy / FLOPs (use GPT-5.6 Sol as reference)
     const ej = oa.energy_joules || 0;

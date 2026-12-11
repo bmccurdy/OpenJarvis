@@ -197,7 +197,7 @@ COMPARISON_HTML = """\
   <div class="hero">
     <h2>Run AI Locally &mdash; $0 API Costs</h2>
     <div class="annual" id="hero-annual">$0</div>
-    <div class="annual-label">estimated annual savings vs cloud APIs</div>
+    <div class="annual-label">estimated annual savings vs Claude API pricing</div>
     <div class="sub">
       OpenJarvis runs models on your own hardware. Every inference call that would
       cost money on a cloud API is completely free when running locally.
@@ -215,25 +215,25 @@ COMPARISON_HTML = """\
         <tr>
           <th></th>
           <th>OpenJarvis (Local)</th>
-          <th>GPT-5.6 Sol</th>
-          <th>Claude Fable 5</th>
-          <th>Gemini 3.1 Pro</th>
+          <th>Claude Opus 5.5</th>
+          <th>Claude Sonnet 5.5</th>
+          <th>Claude Haiku 4.5</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td class="row-label">Monthly Cost</td>
           <td class="local" id="t-local-m">$0.00</td>
-          <td class="expensive" id="t-gpt-m">--</td>
-          <td class="expensive" id="t-claude-m">--</td>
-          <td class="expensive" id="t-gemini-m">--</td>
+          <td class="expensive" id="t-opus-m">--</td>
+          <td class="expensive" id="t-sonnet-m">--</td>
+          <td class="expensive" id="t-haiku-m">--</td>
         </tr>
         <tr>
           <td class="row-label">Annual Cost</td>
           <td class="local" id="t-local-a">$0.00</td>
-          <td class="expensive" id="t-gpt-a">--</td>
-          <td class="expensive" id="t-claude-a">--</td>
-          <td class="expensive" id="t-gemini-a">--</td>
+          <td class="expensive" id="t-opus-a">--</td>
+          <td class="expensive" id="t-sonnet-a">--</td>
+          <td class="expensive" id="t-haiku-a">--</td>
         </tr>
       </tbody>
     </table>
@@ -261,16 +261,16 @@ COMPARISON_HTML = """\
         <div class="cc-value">$0.00/mo</div>
       </div>
       <div class="calc-card cloud">
-        <div class="cc-label">GPT-5.6 Sol</div>
-        <div class="cc-value" id="calc-gpt">--</div>
+        <div class="cc-label">Claude Opus 5.5</div>
+        <div class="cc-value" id="calc-opus">--</div>
       </div>
       <div class="calc-card cloud">
-        <div class="cc-label">Claude Fable 5</div>
-        <div class="cc-value" id="calc-claude">--</div>
+        <div class="cc-label">Claude Sonnet 5.5</div>
+        <div class="cc-value" id="calc-sonnet">--</div>
       </div>
       <div class="calc-card cloud">
-        <div class="cc-label">Gemini 3.1 Pro</div>
-        <div class="cc-value" id="calc-gemini">--</div>
+        <div class="cc-label">Claude Haiku 4.5</div>
+        <div class="cc-value" id="calc-haiku">--</div>
       </div>
     </div>
   </div>
@@ -291,18 +291,20 @@ COMPARISON_HTML = """\
 
 <script>
 // Embedded data -- avoids API calls, keeps the page static and fast.
+// Claude models from the web app's Cloud Models picker, at standard API
+// prices. Keep in sync with frontend/src/lib/cloud-models.ts.
 const CLOUD_PRICING = {
-  "gpt-5.6-sol": {
-    input_per_1m: 5.00, output_per_1m: 30.00,
-    label: "GPT-5.6 Sol"
+  "claude-opus-5-5": {
+    input_per_1m: 4.00, output_per_1m: 20.00,
+    label: "Claude Opus 5.5"
   },
-  "claude-fable-5": {
-    input_per_1m: 10.00, output_per_1m: 50.00,
-    label: "Claude Fable 5"
+  "claude-sonnet-5-5": {
+    input_per_1m: 2.00, output_per_1m: 10.00,
+    label: "Claude Sonnet 5.5"
   },
-  "gemini-3.1-pro": {
-    input_per_1m: 2.00, output_per_1m: 12.00,
-    label: "Gemini 3.1 Pro"
+  "claude-haiku-4-5": {
+    input_per_1m: 1.00, output_per_1m: 5.00,
+    label: "Claude Haiku 4.5"
   }
 };
 
@@ -376,20 +378,20 @@ function updateTable() {
   const sc = SCENARIOS[activeScenario];
   const i = sc.avg_input_tokens, o = sc.avg_output_tokens;
   const c = sc.calls_per_month;
-  const gpt = calcMonthlyCost(c, i, o, 'gpt-5.6-sol');
-  const claude = calcMonthlyCost(c, i, o, 'claude-fable-5');
-  const gemini = calcMonthlyCost(c, i, o, 'gemini-3.1-pro');
+  const opus = calcMonthlyCost(c, i, o, 'claude-opus-5-5');
+  const sonnet = calcMonthlyCost(c, i, o, 'claude-sonnet-5-5');
+  const haiku = calcMonthlyCost(c, i, o, 'claude-haiku-4-5');
 
-  document.getElementById('t-gpt-m').textContent = fmtDollar(gpt);
-  document.getElementById('t-claude-m').textContent = fmtDollar(claude);
-  document.getElementById('t-gemini-m').textContent = fmtDollar(gemini);
+  document.getElementById('t-opus-m').textContent = fmtDollar(opus);
+  document.getElementById('t-sonnet-m').textContent = fmtDollar(sonnet);
+  document.getElementById('t-haiku-m').textContent = fmtDollar(haiku);
 
-  document.getElementById('t-gpt-a').textContent = fmtDollar(gpt * 12);
-  document.getElementById('t-claude-a').textContent = fmtDollar(claude * 12);
-  document.getElementById('t-gemini-a').textContent = fmtDollar(gemini * 12);
+  document.getElementById('t-opus-a').textContent = fmtDollar(opus * 12);
+  document.getElementById('t-sonnet-a').textContent = fmtDollar(sonnet * 12);
+  document.getElementById('t-haiku-a').textContent = fmtDollar(haiku * 12);
 
   // Hero: max annual savings across providers
-  const maxAnnual = Math.max(gpt, claude, gemini) * 12;
+  const maxAnnual = Math.max(opus, sonnet, haiku) * 12;
   document.getElementById('hero-annual').textContent = fmtDollar(maxAnnual);
 }
 
@@ -410,13 +412,13 @@ function updateCalc() {
   const avgOut = tpc - avgIn;
   const callsPerMonth = cpd * 30;
 
-  const gpt = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'gpt-5.6-sol');
-  const claude = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'claude-fable-5');
-  const gemini = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'gemini-3.1-pro');
+  const opus = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'claude-opus-5-5');
+  const sonnet = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'claude-sonnet-5-5');
+  const haiku = calcMonthlyCost(callsPerMonth, avgIn, avgOut, 'claude-haiku-4-5');
 
-  document.getElementById('calc-gpt').textContent = fmtDollar(gpt) + '/mo';
-  document.getElementById('calc-claude').textContent = fmtDollar(claude) + '/mo';
-  document.getElementById('calc-gemini').textContent = fmtDollar(gemini) + '/mo';
+  document.getElementById('calc-opus').textContent = fmtDollar(opus) + '/mo';
+  document.getElementById('calc-sonnet').textContent = fmtDollar(sonnet) + '/mo';
+  document.getElementById('calc-haiku').textContent = fmtDollar(haiku) + '/mo';
 }
 
 cpdSlider.addEventListener('input', updateCalc);
